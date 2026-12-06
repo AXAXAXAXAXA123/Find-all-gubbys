@@ -1,0 +1,234 @@
+-- Find all gubbys
+-- Fires touch / click / prompt on everything in the ToFind folder, 2 passes.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+
+local PASSES = 2
+local FOLDER_NAME = "ToFind"
+local IDLE_TEXT = "Find all gubbys"
+
+-- ui parent: executor-safe
+local function getGuiParent()
+	local ok, hui = pcall(function()
+		return gethui and gethui()
+	end)
+	if ok and hui then return hui end
+	local ok2, core = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if ok2 and core then return core end
+	return player:WaitForChild("PlayerGui")
+end
+
+-- remove old copy if re-executed
+local parent = getGuiParent()
+local old = parent:FindFirstChild("FindAllGubbysGui")
+if old then old:Destroy() end
+
+local function getRoot()
+	local char = player.Character or player.CharacterAdded:Wait()
+	return char:WaitForChild("HumanoidRootPart")
+end
+
+local function getFolder()
+	return workspace:FindFirstChild(FOLDER_NAME, true)
+end
+
+-- fire everything a gubby could use to be collected:
+-- touch (every part, TouchInterest or not), ClickDetector, ProximityPrompt
+local function triggerGubby(gubby, root)
+	local items = gubby:GetDescendants()
+	table.insert(items, gubby)
+
+	for _, inst in ipairs(items) do
+		if inst:IsA("BasePart") then
+			pcall(function()
+				firetouchinterest(root, inst, 0)
+				firetouchinterest(root, inst, 1)
+			end)
+		elseif inst:IsA("ClickDetector") then
+			pcall(function()
+				fireclickdetector(inst)
+			end)
+		elseif inst:IsA("ProximityPrompt") then
+			pcall(function()
+				inst.HoldDuration = 0
+				fireproximityprompt(inst)
+			end)
+		end
+	end
+end
+
+-- UI ------------------------------------------------------------
+
+local BG       = Color3.fromRGB(10, 10, 10)
+local PANEL    = Color3.fromRGB(22, 22, 22)
+local PANEL_HI = Color3.fromRGB(34, 34, 34)
+local EDGE     = Color3.fromRGB(48, 48, 48)
+local TEXT     = Color3.fromRGB(245, 245, 245)
+local DIM      = Color3.fromRGB(130, 130, 130)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FindAllGubbysGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = parent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(230, 104)
+frame.Position = UDim2.new(0.5, -115, 0.12, 0)
+frame.BackgroundColor3 = BG
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Color = EDGE
+frameStroke.Thickness = 1
+frameStroke.Parent = frame
+
+-- title bar (drag handle)
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 32)
+bar.BackgroundTransparency = 1
+bar.Active = true
+bar.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -44, 1, 0)
+title.Position = UDim2.fromOffset(14, 0)
+title.BackgroundTransparency = 1
+title.Text = "GUBBY FINDER"
+title.TextColor3 = DIM
+title.Font = Enum.Font.GothamBold
+title.TextSize = 11
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = bar
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(28, 28)
+close.Position = UDim2.new(1, -32, 0, 2)
+close.BackgroundTransparency = 1
+close.Text = "×"
+close.TextColor3 = DIM
+close.Font = Enum.Font.GothamBold
+close.TextSize = 20
+close.AutoButtonColor = false
+close.Parent = bar
+
+-- main button
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(1, -24, 0, 50)
+button.Position = UDim2.fromOffset(12, 40)
+button.BackgroundColor3 = PANEL
+button.BorderSizePixel = 0
+button.Text = IDLE_TEXT
+button.TextColor3 = TEXT
+button.Font = Enum.Font.GothamBold
+button.TextSize = 16
+button.AutoButtonColor = false
+button.Parent = frame
+Instance.new("UICorner", button).CornerRadius = UDim.new(0, 8)
+
+local buttonStroke = Instance.new("UIStroke")
+buttonStroke.Color = EDGE
+buttonStroke.Thickness = 1
+buttonStroke.Parent = button
+
+local function tween(obj, props, t)
+	TweenService:Create(obj, TweenInfo.new(t or 0.12, Enum.EasingStyle.Quad), props):Play()
+end
+
+button.MouseEnter:Connect(function()
+	tween(button, { BackgroundColor3 = PANEL_HI })
+end)
+button.MouseLeave:Connect(function()
+	tween(button, { BackgroundColor3 = PANEL })
+end)
+close.MouseEnter:Connect(function()
+	tween(close, { TextColor3 = TEXT })
+end)
+close.MouseLeave:Connect(function()
+	tween(close, { TextColor3 = DIM })
+end)
+
+close.Activated:Connect(function()
+	gui:Destroy()
+end)
+
+local function setText(t)
+	button.Text = t
+end
+
+-- logic ---------------------------------------------------------
+
+local running = false
+
+local function findAll()
+	if running then return end
+	running = true
+
+	local folder = getFolder()
+	if not folder then
+		setText("ToFind not found")
+		task.wait(1.5)
+		setText(IDLE_TEXT)
+		running = false
+		return
+	end
+
+	local root = getRoot()
+	local gubbys = folder:GetChildren()
+
+	setText("2x")
+	tween(buttonStroke, { Color = TEXT }, 0.15)
+
+	for _ = 1, PASSES do
+		for _, gubby in ipairs(gubbys) do
+			triggerGubby(gubby, root)
+		end
+		task.wait(0.1)
+	end
+
+	task.wait(0.8)
+	tween(buttonStroke, { Color = EDGE }, 0.25)
+	setText(IDLE_TEXT)
+	running = false
+end
+
+button.Activated:Connect(function()
+	task.spawn(findAll)
+end)
+
+-- drag (title bar only, so taps on the button never start a drag)
+local dragging, dragStart, startPos
+bar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
